@@ -454,7 +454,7 @@ function onGift(user,giftName,count){
     showBanner('🎁 '+user+': '+ilUp(pl)+' sıradaki maçta sahada!');say(L(LN.queue,{G:sn(user),IL:ilAd(pl)}),2,'queue');feed('🎁 '+user+' → '+ilUp(pl)+' sıraya girdi');return;
   }
   if(t<0)t=supportTemp(user);
-  if(!type){S.press[t]+=40*(count||1);showBanner('🎁 '+user+' teşekkürler! '+team(t).code+' baskıya geçti');return;}
+  if(!type){S.press[t]+=40*(count||1);showBanner('🎁 '+user+' teşekkürler! '+team(t).code+' baskıya geçti');say('Teşekkürler '+sn(user)+'! Hediyen için çok sağ ol!',2,'thanks');return;}
   const g=GIFTS[type];
   showBanner(g.emoji+' '+user+' → '+g.effect+' ('+team(t).code+')');
   feed(g.emoji+' '+user+': '+g.name);
@@ -750,6 +750,7 @@ function startGame(live){
   try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{});}catch(e){}
   document.getElementById('start').style.display='none';
   newMatch();
+  setTimeout(()=>say("Mini Süper Lig'e hoş geldiniz! İlinizi yazın, sahaya çıkın!",3,'welcome'),1500);
   if(!running){running=true;requestAnimationFrame(t=>{last=t;frame(t);});}
 }
 document.getElementById('go').onclick=()=>startGame(true);
