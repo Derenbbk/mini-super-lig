@@ -131,7 +131,7 @@ function sn(u){const s=String(u||'').replace(/[._\-@]+/g,' ').replace(/\d+/g,' '
 const CLIP={};let curClip=null;
 function loadClips(ids){for(const id of ids){if(CLIP[id])continue;const a=new Audio();a.preload='auto';a.src='tses/'+id+'.mp3';const o={a,ok:false};a.oncanplaythrough=()=>{o.ok=true;};a.onerror=()=>{o.bad=true;};CLIP[id]=o;}}
 function clipBusy(){return curClip&&!curClip.paused&&!curClip.ended;}
-function playClip(id,prio){const o=CLIP[id];if(!o||!o.ok)return false;if(clipBusy()){if(prio<3)return false;try{curClip.pause();}catch(e){}}
+function playClip(id,prio){const o=CLIP[id];if(!o||!o.ok)return false;if(clipBusy()){if(prio<3)return true;try{curClip.pause();}catch(e){}}
   try{o.a.currentTime=0;const pr=o.a.play();if(pr&&pr.catch)pr.catch(()=>{});curClip=o.a;}catch(e){return false;}return true;}
 function say(text,prio,clip){
   prio=prio||1;const has='speechSynthesis' in window;
@@ -193,7 +193,7 @@ function needFor(card,stage){const L=[0,1,2].map(r=>rowLeft(card,r)).sort((a,b)=
 function draw(){
   if(G.phase!=='play'||!G.bag.length)return;
   const n=G.bag.pop();G.drawn.push(n);G.last=n;G.ballT=0;sfx.shake();setTimeout(sfx.pop,350);
-  say(Sayi(n)+'!',G.turbo>0?1:2,'n'+n);
+  say(Sayi(n)+'!',3,'n'+n);
   checkWins();
 }
 function checkWins(){
