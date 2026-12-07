@@ -4,10 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Mini Süper Lig</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#03100a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="icon-192.png">
 <style>
 html,body{margin:0;height:100%;background:#03100a;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;touch-action:manipulation;-webkit-user-select:none;user-select:none}
 #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
 canvas{display:block}
+#fsBtn{position:fixed;top:8px;right:52px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(255,255,255,.10);color:#fff;font-size:18px;z-index:5}
 #gear{position:fixed;top:8px;right:8px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(255,255,255,.10);color:#fff;font-size:18px;z-index:5}
 #panel{position:fixed;right:8px;top:50px;width:236px;max-height:82vh;overflow:auto;background:rgba(8,20,13,.95);border:1px solid #2f9e57;border-radius:14px;padding:10px;display:none;z-index:6;color:#dff7e8;font-size:12px}
 #panel h4{margin:8px 0 4px;font-size:11px;color:#86efac;text-transform:uppercase;letter-spacing:.06em}
@@ -30,6 +36,7 @@ canvas{display:block}
 <body>
 <div id="wrap"><canvas id="c"></canvas></div>
 <button id="gear" title="Test paneli">⚙</button>
+<button id="fsBtn" title="Tam ekran">⛶</button>
 <div id="panel">
   <h4>İzleyici taklidi</h4>
   <button data-a="join1">1. ilin plakası</button><button data-a="join2">2. ilin adı</button><button data-a="joinR">Rastgele il</button><button data-a="pred">Skor tahmini</button>
@@ -678,7 +685,7 @@ function connect(){
   try{ws=new WebSocket(wsUrl(conn));}catch(e){setStat('Adres hatalı','#ef4444');return;}
   ws.onopen=()=>{setStat('Sunucuya bağlandı, yayın bekleniyor… @'+conn.user,'#facc15');};
   ws.onmessage=e=>{lastEvt=Date.now();
-    if(!live){live=true;wsTry=0;setStat('CANLI: @'+conn.user,'#22c55e');if(!feedConn){feedConn=true;feed('📡 Canlı yayına bağlandı');}say('Canlı yayına bağlandık!',1,null);}
+    if(!live){live=true;wsTry=0;if(bot){bot=false;const bb=document.getElementById('botBtn');bb.classList.remove('on');bb.textContent='🤖 Otomatik izleyici: KAPALI';feed('🤖 Otomatik izleyici kapatıldı (canlı yayın)');}setStat('CANLI: @'+conn.user,'#22c55e');if(!feedConn){feedConn=true;feed('📡 Canlı yayına bağlandı');}say('Canlı yayına bağlandık!',1,null);}
     if(typeof e.data==='string')handleMsg(e.data);};
   ws.onclose=e=>{
     const reason=String(e.reason||'');live=false;
@@ -756,10 +763,16 @@ function frame(ts){
   }
   requestAnimationFrame(frame);
 }
+function goFull(){try{const el=document.documentElement;if(document.fullscreenElement||document.webkitFullscreenElement)return;const f=el.requestFullscreen||el.webkitRequestFullscreen;if(f){const r=f.call(el,{navigationUI:'hide'});if(r&&r.catch)r.catch(()=>{});}}catch(e){}
+  try{screen.orientation&&screen.orientation.lock&&screen.orientation.lock('portrait').catch(()=>{});}catch(e){}}
+function syncFsBtn(){document.getElementById('fsBtn').style.display=(document.fullscreenElement||document.webkitFullscreenElement)?'none':'block';}
+document.addEventListener('fullscreenchange',syncFsBtn);document.addEventListener('webkitfullscreenchange',syncFsBtn);
+document.getElementById('fsBtn').onclick=()=>{goFull();setTimeout(syncFsBtn,400);};
+cv.addEventListener('pointerdown',()=>{if(running)goFull();});
 function startGame(live){
   if(live){conn={user:document.getElementById('cUser').value.trim().replace(/^@/,''),svc:document.getElementById('cSvc').value,key:document.getElementById('cKey').value.trim(),url:document.getElementById('cUrl').value.trim()};saveConn(conn);connect();}
   initAudio();loadClips();
-  try{const el=document.documentElement;(el.requestFullscreen||el.webkitRequestFullscreen||function(){}).call(el);}catch(e){}
+  goFull();
   try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{});}catch(e){}
   document.getElementById('start').style.display='none';
   newMatch();
