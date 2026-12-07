@@ -79,6 +79,10 @@ const LOBBY_LEN=25;      // tur başı kart dağıtma süresi (sn)
 const DRAW_EVERY=4.5;    // numara çekme aralığı (sn)
 const END_LEN=14;        // tombala sonrası kutlama
 const LIKE_GOAL=300;     // bu kadar beğeni = bonus çekiliş
+const GOAL_COINS=200;    // turdaki toplu hediye hedefi (jeton) -> MEGA TUR: tüm ödüller x2
+const GOLD_MIN=30;       // bir turda bu kadar jetonluk hediye atan -> ALTIN KART (ödül puanı x2)
+const COMBO_WIN=8;
+const GOAL_MIN_TXT=GOLD_MIN+'+';       // sn: art arda hediye kombosu penceresi
 const GIFTS={ // hediyeler oyunu HERKES için hızlandırır/şenlendirir; kimsenin kazanma şansını artırmaz
   tiktok:    {emoji:'🎵',name:'TikTok',       effect:'Alkış',          keys:['tiktok'],                   v:1},
   rose:      {emoji:'🌹',name:'Gül',          effect:'Hemen çek',      keys:['rose','gül','gul'],         v:1},
@@ -163,13 +167,15 @@ function makeCard(){
   return grid;
 }
 let G=null;          // tur durumu
+let sponsor=null,combo={n:0,at:-99,show:0};
 const seen={};       // izleyici -> son görülme
 function newRound(){
   store.round++;save();
   const keep=G?Object.keys(G.players).filter(u=>Date.now()-(seen[u]||0)<10*60e3):[];
   G={phase:'lobby',t:LOBBY_LEN,players:{},bag:[...Array(90).keys()].map(i=>i+1).sort(()=>Math.random()-.5),drawn:[],drawT:2,
-     stage:0,winners:[[],[],[]],last:null,ballT:9,queue:0,turbo:0,spot:null,spotQ:[],likes:0,near:[],oneLeft:{}};
+     stage:0,winners:[[],[],[]],last:null,coins:0,gifters:{},gold:{},mega:false,ballT:9,queue:0,turbo:0,spot:null,spotQ:[],likes:0,near:[],oneLeft:{}};
   for(const u of keep)G.players[u]={card:makeCard()};
+  if(sponsor){G.gold[sponsor]=1;if(!G.players[sponsor])G.players[sponsor]={card:makeCard()};}
   feed('🎄 Yeni tur #'+store.round+(keep.length?' – '+keep.length+' oyuncunun kartı yenilendi':''));
   say('Yeni tur başlıyor! Kart almak için yoruma kart yazın!',2,'yeniTur');
 }
@@ -196,7 +202,8 @@ function checkWins(){
   if(got.length){
     const st=G.stage,names=['1. ÇİNKO','2. ÇİNKO','TOMBALA'],pts=[1,2,5];
     G.winners[st]=got;
-    for(const u of got){store.points[u]=(store.points[u]||0)+pts[st];if(st===2)store.wins[u]=(store.wins[u]||0)+1;}
+    for(const u of got){const m=(G.gold[u]?2:1)*(G.mega?2:1);store.points[u]=(store.points[u]||0)+pts[st]*m;if(st===2)store.wins[u]=(store.wins[u]||0)+1;
+      if(m>1)feed('✨ '+u+' x'+m+' puan aldı ('+(G.gold[u]?'Altın Kart':'')+(G.gold[u]&&G.mega?' + ':'')+(G.mega?'Mega Tur':'')+')');}
     save();
     showOv(names[st]+'!',got.slice(0,3).join(', ')+(got.length>3?' +'+(got.length-3):''),st===2?'#facc15':'#4ade80',st===2?3.2:2.4);
     sfx.win();confetti(MX-50,300,st===2?180:110);if(st===2)fireworks(6);
@@ -204,7 +211,9 @@ function checkWins(){
     say((st===2?'Tombala! Tombala! ':(st===0?'Birinci çinko! ':'İkinci çinko! '))+sn(got[0])+(got.length>1?' ve '+(got.length-1)+' kişi daha':'')+', tebrikler!',3,st===2?'tombala':(st===0?'cinko1':'cinko2'));
     feed((st===2?'🏆 TOMBALA: ':'✅ '+names[st]+': ')+got.join(', '));
     G.stage++;G.drawT=Math.max(G.drawT,4);
-    if(G.stage>2){G.phase='end';G.t=END_LEN;G.queue=0;G.turbo=0;}
+    if(G.stage>2){G.phase='end';G.t=END_LEN;G.queue=0;G.turbo=0;
+      const top=Object.entries(G.gifters).sort((a,b)=>b[1]-a[1])[0];
+      if(top){sponsor=top[0];setTimeout(()=>{showBanner('👑 Sıradaki turun sponsoru: '+sponsor,4);say('Sıradaki turun sponsoru '+sn(sponsor)+'! Çok teşekkürler!',2,'sponsor');},3500);}else sponsor=null;}
   }
   // yakındakiler
   if(G.phase==='play'){
@@ -215,6 +224,7 @@ function checkWins(){
       setTimeout(()=>say(sn(ones[0])+' '+lab+' bir kala! Heyecan dorukta!',2,G.stage===2?'birKalaT':'birKala'),1600);}
   }
 }
+function badgeOf(u){const r=Object.entries(kings).sort((a,b)=>b[1]-a[1]).findIndex(e=>e[0]===u);return (r===0?'👑':r===1?'🥈':r===2?'🥉':'')+(G&&G.gold[u]?'⭐':'');}
 function showCard(u,why){if(!G.players[u])return;if(G.spot&&G.spot.u===u)return;if(G.spot&&G.spot.t<G.spot.dur){if(G.spotQ.length<4&&!G.spotQ.includes(u))G.spotQ.push(u);return;}G.spot={u,t:0,dur:5.5,why};}
 // ================== CANLI OLAYLAR ==================
 function norm(s){return String(s).toLocaleLowerCase('tr').replace(/ç/g,'c').replace(/ğ/g,'g').replace(/ı/g,'i').replace(/ö/g,'o').replace(/ş/g,'s').replace(/ü/g,'u').replace(/[^a-z0-9 ?]/g,'').trim();}
@@ -233,8 +243,17 @@ const kings={};let kingTop=null;
 function addKing(u,c){kings[u]=(kings[u]||0)+c;const top=Object.entries(kings).sort((a,b)=>b[1]-a[1])[0][0];if(top!==kingTop){kingTop=top;setTimeout(()=>showBanner('👑 '+top+' yeni HEDİYE KRALI!',3.5),1200);}}
 function onGift(user,giftName,count,diamond){
   if(!G)return;seen[user]=Date.now();sfx.gift();count=Math.max(1,count|0);
-  const type=giftType(giftName);addKing(user,(+diamond||(type?GIFTS[type].v:1))*count);
+  const type=giftType(giftName),coins=(+diamond||(type?GIFTS[type].v:1))*count;addKing(user,coins);
   if(!G.players[user]&&G.phase!=='end')join(user);
+  // tur katkısı, altın kart, mega tur, kombo
+  G.gifters[user]=(G.gifters[user]||0)+coins;
+  if(G.phase!=='end'){
+    if(!G.gold[user]&&G.gifters[user]>=GOLD_MIN){G.gold[user]=1;setTimeout(()=>{showBanner('⭐ '+user+' ALTIN KART aldı! Ödülleri x2',3.5);say('Altın kart! '+sn(user)+' bu turda iki kat puan kazanacak!',2,'altinKart');},900);if(G.players[user])showCard(user,'altin');}
+    G.coins+=coins;
+    if(!G.mega&&G.coins>=GOAL_COINS){G.mega=true;fireworks(8);confetti(MX-50,240,200);showOv('🎯 MEGA TUR!','tüm ödüller x2','#facc15',2.6);setTimeout(()=>say('Hediye hedefi doldu! Mega tur başlıyor, puanlar ikiye katlandı!',3,'mega'),400);}
+  }
+  if(gt-combo.at<COMBO_WIN)combo.n++;else combo.n=1;combo.at=gt;
+  if(combo.n>=3){combo.show=1.6;if(combo.n===3||combo.n%5===0){say('Kombo! Hediyeler art arda yağıyor!',2,'combo');}if(combo.n>=5)confetti(MX-50,300,60);}
   if(!type){showBanner('🎁 '+user+' teşekkürler!');say('Teşekkürler '+sn(user)+'!',2,'tesekkur');return;}
   const g=GIFTS[type];showBanner(g.emoji+' '+user+' → '+g.effect+(count>1?' x'+count:''));feed(g.emoji+' '+user+': '+g.name+(count>1?' x'+count:''));
   const play=G.phase==='play';
@@ -288,9 +307,11 @@ function drawHeader(){
   const g=ctx.createLinearGradient(0,12,0,92);g.addColorStop(0,'#991b1b');g.addColorStop(1,'#450a0a');rr(10,12,520,80,16,g);
   ctx.strokeStyle='#facc15';ctx.lineWidth=2;ctx.beginPath();ctx.roundRect?ctx.roundRect(10,12,520,80,16):ctx.rect(10,12,520,80);ctx.stroke();
   txt('🎄 CANLI TOMBALA',24,38,fz('🎄 CANLI TOMBALA',222,26),'#fff','left',4);
-  txt('Tur #'+store.round,24,70,'800 14px sans-serif','#fde68a','left');
+  const gp=Math.min(1,G.coins/GOAL_COINS);rr(24,62,210,18,9,'rgba(0,0,0,.4)');
+  const gg=ctx.createLinearGradient(24,0,234,0);gg.addColorStop(0,'#f59e0b');gg.addColorStop(1,'#fde047');if(gp>0)rr(24,62,Math.max(18,210*gp),18,9,G.mega?'#4ade80':gg);
+  const gl=G.mega?'🎯 MEGA TUR! ödüller x2':'🎯 Hediye hedefi '+Math.min(G.coins,GOAL_COINS)+'/'+GOAL_COINS+' → MEGA';txt(gl,129,71,fz(gl,200,11,900),'#1c0a0d');
   const np=Object.keys(G.players).length;
-  const pill=(x,label,val,col)=>{rr(x,26,86,52,12,'rgba(0,0,0,.35)');txt(val,x+43,44,'900 20px sans-serif',col||'#fff');txt(label,x+43,66,'700 10px sans-serif','#fecaca');};
+  const pill=(x,label,val,col)=>{rr(x,26,86,52,12,'rgba(0,0,0,.35)');txt(val,x+43,44,fz(val,78,20),col||'#fff');txt(label,x+43,66,'700 10px sans-serif','#fecaca');};
   pill(256,'OYUNCU',String(np),'#fff');pill(348,'ÇEKİLEN',G.drawn.length+'/90','#fde047');
   const st=G.phase==='lobby'?'KART AL':G.phase==='end'?'BİTTİ':['1. ÇİNKO','2. ÇİNKO','TOMBALA'][G.stage]||'';
   pill(440,'HEDEF',st,G.phase==='play'?'#4ade80':'#fff');
@@ -298,8 +319,10 @@ function drawHeader(){
 function drawStrip(){
   rr(10,100,520,40,12,'rgba(0,0,0,.35)');
   if(banner){const a=Math.min(1,(banner.dur-banner.t)*3);ctx.globalAlpha=a;rr(10,100,520,40,12,'rgba(250,204,21,.96)');txt(banner.text,MX,120,fz(banner.text,500,17,800),'#111');ctx.globalAlpha=1;return;}
-  const s='Yoruma KART yaz → kartın gelsin   •   KARTIM yaz → kartını gör';
-  txt(s,MX,120,fz(s,500,15,800),'#fff');
+  const msgs=['Yoruma KART yaz → kartın gelsin   •   KARTIM yaz → kartını gör','⭐ '+GOAL_COINS+' jetonluk hedef dolunca MEGA TUR: tüm ödüller x2','⭐ Turda '+GOAL_MIN_TXT+' jeton hediye atan ALTIN KART alır: puanları x2'];
+  if(sponsor)msgs.push('👑 Bu turun sponsoru: '+sponsor+' – teşekkürler!');
+  const s=msgs[Math.floor(gt/6)%msgs.length];
+  txt(s,MX,120,fz(s,500,15,800),s.startsWith('Yoruma')?'#fff':'#fde68a');
 }
 function drawStage(){
   // torba + son top
@@ -337,14 +360,15 @@ function drawNear(){
   const y0=626;rr(10,y0,420,116,14,'rgba(0,0,0,.28)');
   if(G.phase==='lobby'){const ps=Object.keys(G.players).slice(-12);txt('KARTI GELENLER',22,y0+16,'800 12px sans-serif','#fecaca','left');
     if(!ps.length)txt('Henüz kimse yok – ilk sen ol!',220,y0+62,'700 15px sans-serif','#fff');
-    ps.forEach((u,i)=>txt('🎫 '+fit(u,12),22+(i%3)*136,y0+40+Math.floor(i/3)*20,'700 13px sans-serif','#fff','left'));return;}
+    ps.forEach((u,i)=>txt((G.gold[u]?'⭐ ':'🎫 ')+fit(u,12),22+(i%3)*136,y0+40+Math.floor(i/3)*20,'700 13px sans-serif','#fff','left'));return;}
   if(G.phase==='end'){txt('🏆 TOMBALA: '+fit(G.winners[2].join(', '),30),220,y0+30,fz('🏆 TOMBALA: '+G.winners[2].join(', '),396,17,900),'#facc15');
     txt('1. Çinko: '+fit(G.winners[0].join(', '),34),220,y0+62,'700 14px sans-serif','#fff');txt('2. Çinko: '+fit(G.winners[1].join(', '),34),220,y0+86,'700 14px sans-serif','#fff');
-    txt('Yeni tur '+Math.ceil(G.t)+' sn sonra',220,y0+106,'700 11px sans-serif','#fecaca');return;}
+    const th=Object.entries(G.gifters).sort((a,b)=>b[1]-a[1]).slice(0,3).map(e=>e[0]);
+    txt(th.length?'💝 Destekçiler: '+th.join(', '):'Yeni tur '+Math.ceil(G.t)+' sn sonra',220,y0+106,fz('💝 Destekçiler: '+th.join(', '),396,12,700),'#fecaca');return;}
   const lab=['ÇİNKOYA','2. ÇİNKOYA','TOMBALAYA'][G.stage];
   txt(lab+' EN YAKINLAR',22,y0+16,'800 12px sans-serif','#fecaca','left');
   txt('Puan: Çinko 1 • 2. Çinko 2 • Tombala 5',418,y0+16,'600 10px sans-serif','#fca5a5','right');
-  G.near.forEach((x,i)=>{const y=y0+40+i*20;txt((i+1)+'. '+fit(x.u,16),22,y,'800 14px sans-serif',x.k===1?'#fde047':'#fff','left');
+  G.near.forEach((x,i)=>{const y=y0+40+i*20;txt((i+1)+'. '+badgeOf(x.u)+fit(x.u,15),22,y,'800 14px sans-serif',x.k===1?'#fde047':G.gold[x.u]?'#fcd34d':'#fff','left');
     txt(x.k===0?'TAMAM':x.k+' kaldı',418,y,'900 14px sans-serif',x.k===1?'#f87171':'#86efac','right');});
   if(!G.near.length)txt('Oyuncu yok – yoruma KART yaz!',220,y0+62,'700 15px sans-serif','#fff');
 }
@@ -352,12 +376,12 @@ function drawSpot(){
   const s=G.spot;if(!s||!G.players[s.u])return;
   const k=Math.min(1,s.t/.3),a=Math.min(1,(s.dur-s.t)*3);ctx.save();ctx.globalAlpha=a;
   const x0=18,y0=356,cw=44,ch=44,w=9*cw+8,h=3*ch+62;ctx.translate(220,y0+h/2);ctx.scale(.8+.2*k,.8+.2*k);ctx.translate(-220,-(y0+h/2));
-  rr(x0-6,y0,w+12,h,16,'#fff7ed');ctx.strokeStyle=s.win!=null?'#facc15':'#b91c1c';ctx.lineWidth=4;ctx.beginPath();ctx.roundRect?ctx.roundRect(x0-6,y0,w+12,h,16):ctx.rect(x0-6,y0,w+12,h);ctx.stroke();
-  const title=(s.win!=null?['🏆 1. ÇİNKO','🏆 2. ÇİNKO','🏆 TOMBALA'][s.win]+' – ':'🎫 ')+s.u;
+  const gold=G.gold[s.u];rr(x0-6,y0,w+12,h,16,gold?'#fef3c7':'#fff7ed');ctx.strokeStyle=gold||s.win!=null?'#facc15':'#b91c1c';ctx.lineWidth=4;ctx.beginPath();ctx.roundRect?ctx.roundRect(x0-6,y0,w+12,h,16):ctx.rect(x0-6,y0,w+12,h);ctx.stroke();
+  const title=(s.win!=null?['🏆 1. ÇİNKO','🏆 2. ÇİNKO','🏆 TOMBALA'][s.win]+' – ':(gold?'⭐ ALTIN KART – ':'🎫 '))+badgeOf(s.u)+s.u;
   txt(title,220,y0+20,fz(title,w-20,18,900),'#7f1d1d');
   const card=G.players[s.u].card;
   for(let r=0;r<3;r++)for(let c=0;c<9;c++){const n=card[r][c],x=x0+4+c*cw,y=y0+38+r*ch;
-    rr(x+1,y+1,cw-2,ch-2,6,n?'#fde68a':'#fecaca');
+    rr(x+1,y+1,cw-2,ch-2,6,n?(gold?'#fcd34d':'#fde68a'):(gold?'#fde68a':'#fecaca'));
     if(n){const on=G.drawn.includes(n);txt(String(n),x+cw/2,y+ch/2,'900 18px sans-serif','#450a0a');
       if(on){ctx.fillStyle='rgba(220,38,38,.75)';ctx.beginPath();ctx.arc(x+cw/2,y+ch/2,15,0,Math.PI*2);ctx.fill();txt(String(n),x+cw/2,y+ch/2,'900 18px sans-serif','#fff');}}}
   const left=needFor(card,Math.min(2,G.stage));
@@ -389,6 +413,8 @@ function drawBottom(){
   for(const f of feedLines.slice(-n)){const age=gt-f.at;ctx.globalAlpha=clamp(1.4-age/14,.35,1);txt(fit(f.t,46),20,y,'600 14px sans-serif','#fde8e8','left',3);y+=21;}
   ctx.globalAlpha=1;
 }
+function drawCombo(dt){if(combo.show<=0)return;combo.show-=dt;const a=Math.min(1,combo.show*2),sc=1+Math.max(0,combo.show-1.3)*1.5;
+  ctx.save();ctx.globalAlpha=a;ctx.translate(330,215);ctx.rotate(.12);ctx.scale(sc,sc);txt('x'+combo.n+' KOMBO!',0,0,'italic 900 30px sans-serif','#f472b6','center',6);ctx.restore();}
 function drawOverlay(dt){
   if(!ov)return;ov.t+=dt;if(ov.t>ov.dur){ov=null;return;}
   const k=ov.t,sc=k<.18?1.7-3.9*k:1,a=Math.min(1,(ov.dur-k)*2.5);
@@ -499,7 +525,7 @@ function frame(ts){
   if(G){
     update(dt);botTick(dt);
     if(banner){banner.t+=dt;if(banner.t>banner.dur)banner=null;}
-    drawBg();drawSnow(dt);drawHeader();drawStrip();drawStage();drawBoard();drawNear();drawSpot();drawGifts();drawParts(dt);drawBottom();drawOverlay(dt);
+    drawBg();drawSnow(dt);drawHeader();drawStrip();drawStage();drawBoard();drawNear();drawSpot();drawGifts();drawParts(dt);drawCombo(dt);drawBottom();drawOverlay(dt);
   }
   requestAnimationFrame(frame);
 }
@@ -509,7 +535,7 @@ function syncFsBtn(){document.getElementById('fsBtn').style.display=(document.fu
 document.addEventListener('fullscreenchange',syncFsBtn);document.addEventListener('webkitfullscreenchange',syncFsBtn);
 document.getElementById('fsBtn').onclick=()=>{goFull();setTimeout(syncFsBtn,400);};
 cv.addEventListener('pointerdown',()=>{if(running)goFull();});
-const CLIP_IDS=[...Array(90).keys()].map(i=>'n'+(i+1)).concat(['yeniTur','basliyoruz','cinko1','cinko2','tombala','birKala','birKalaT','bonus','kartYaz','gul','cifte','yilbasi','kalp','ucTop','turbo','kral','alkis','kartEkranda','tesekkur','hosgeldin']);
+const CLIP_IDS=[...Array(90).keys()].map(i=>'n'+(i+1)).concat(['yeniTur','basliyoruz','cinko1','cinko2','tombala','birKala','birKalaT','bonus','kartYaz','gul','cifte','yilbasi','kalp','ucTop','turbo','kral','alkis','kartEkranda','tesekkur','hosgeldin','mega','combo','sponsor','altinKart']);
 function startGame(live){
   if(live){conn={user:document.getElementById('cUser').value.trim().replace(/^@/,''),svc:document.getElementById('cSvc').value,key:document.getElementById('cKey').value.trim(),url:document.getElementById('cUrl').value.trim()};saveConn(conn);connect();}
   initAudio();loadClips(CLIP_IDS);goFull();
