@@ -44,6 +44,7 @@ canvas{display:block}
   <button data-a="reset" class="warn">Sezonu sıfırla</button>
   <h4>Canlı bağlantı</h4>
   <div id="cStat" style="opacity:.85">Bağlı değil</div>
+  <button data-a="reconnect">🔄 Şimdi tekrar bağlan</button>
   <div id="log"></div>
   <h4>Not</h4>
   <div style="opacity:.75;line-height:1.4">Bu panel yayında görünür; yayına çıkmadan önce ⚙ ile kapat.</div>
@@ -648,6 +649,7 @@ document.getElementById('panel').addEventListener('click',e=>{
   else if(a==='pred')onComment(u,Math.floor(rnd(0,4))+'-'+Math.floor(rnd(0,4)));
   else if(a==='like1'||a==='like2'){const t=a==='like1'?0:1;let fan=teamFans(t)[0];if(!fan){fan=u;onComment(fan,String(t===0?S.home:S.away));}onLike(fan,30);}
   else if(a.startsWith('g_'))onGift(u,a.slice(2),1);
+  else if(a==='reconnect'){if(conn){wsTry=0;connect();}else setStat('Önce BAĞLAN VE BAŞLAT ile gir','#ef4444');}
   else if(a==='spk'){SP.on=!SP.on;e.target.classList.toggle('on',SP.on);e.target.textContent='🎙 Spiker: '+(SP.on?'AÇIK':'KAPALI');if(!SP.on)try{speechSynthesis.cancel();}catch(x){}}
   else if(a==='bot'){bot=!bot;e.target.classList.toggle('on',bot);e.target.textContent='🤖 Otomatik izleyici: '+(bot?'AÇIK':'KAPALI');}
   else if(a==='skip'){if(S.phase==='pre')S.phaseT=0;else if(S.phase==='live')S.elapsed=MATCH_LEN;else S.phaseT=0;}
@@ -668,18 +670,29 @@ function wsUrl(c){
   if(c.svc==='custom')return (c.url||'').replace('{u}',u).replace('{k}',k);
   return 'wss://api.tik.tools?uniqueId='+u+'&apiKey='+k;
 }
+let live=false,cdTimer=null,retryAt=0,feedConn=false;
 function connect(){
-  clearTimeout(wsTimer);if(!conn||!conn.user)return;
-  try{ws&&ws.close();}catch(e){}
-  setStat('Bağlanıyor… @'+conn.user,'#facc15');
+  clearTimeout(wsTimer);clearInterval(cdTimer);if(!conn||!conn.user)return;
+  try{if(ws){ws.onclose=null;ws.close();}}catch(e){}
+  live=false;setStat('Yayın kontrol ediliyor… @'+conn.user,'#facc15');
   try{ws=new WebSocket(wsUrl(conn));}catch(e){setStat('Adres hatalı','#ef4444');return;}
-  ws.onopen=()=>{wsTry=0;setStat('Bağlandı: @'+conn.user,'#22c55e');feed('📡 Canlı yayına bağlandı');};
-  ws.onmessage=e=>{lastEvt=Date.now();if(typeof e.data==='string')handleMsg(e.data);};
+  ws.onopen=()=>{setStat('Sunucuya bağlandı, yayın bekleniyor… @'+conn.user,'#facc15');};
+  ws.onmessage=e=>{lastEvt=Date.now();
+    if(!live){live=true;wsTry=0;setStat('CANLI: @'+conn.user,'#22c55e');if(!feedConn){feedConn=true;feed('📡 Canlı yayına bağlandı');}say('Canlı yayına bağlandık!',1,null);}
+    if(typeof e.data==='string')handleMsg(e.data);};
   ws.onclose=e=>{
-    const why={4401:'API anahtarı geçersiz',4403:'Yetki yok (plan?)',4404:'Yayın açık değil',4429:'Çok fazla bağlantı',4005:'Yayın bitti'}[e.code]||('Bağlantı koptu ('+e.code+')');
-    setStat(why+' – yeniden deneniyor','#ef4444');logRaw('close '+e.code+' '+(e.reason||''));
-    if(e.code===4401)return; // yanlış anahtarla tekrar deneme
-    wsTry++;wsTimer=setTimeout(connect,Math.min(30000,3000*wsTry));
+    const reason=String(e.reason||'');live=false;
+    logRaw('close '+e.code+' '+reason);
+    if(e.code===4401){setStat('API anahtarı geçersiz – anahtarı kontrol et','#ef4444');return;}
+    const m=reason.match(/retry after (\d+)/i);
+    let wait=m?+m[1]:Math.min(30,3*(++wsTry));
+    if(e.code===4404&&!m)wait=20;
+    wait=Math.min(wait,240);
+    const why={4404:'TikTok bu hesabı yayında görmüyor',4403:'Yetki yok (plan?)',4429:'Çok fazla bağlantı',4005:'Yayın bitti'}[e.code]||('Bağlantı koptu ('+e.code+')');
+    retryAt=Date.now()+wait*1000;
+    const tick=()=>{const k=Math.max(0,Math.ceil((retryAt-Date.now())/1000));setStat(why+' – '+k+' sn sonra tekrar','#ef4444');};
+    tick();cdTimer=setInterval(tick,1000);
+    wsTimer=setTimeout(connect,wait*1000);
   };
   ws.onerror=()=>{};
 }
